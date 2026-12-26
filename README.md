@@ -63,7 +63,7 @@ security API, and control plane are internal to the Compose network.
 
 ## Kubernetes (Helm)
 <p align="center">
-  <img src="glyph_06.png" width="500">
+  <img src="glyph_06.png" width="700">
 </p>
 The chart is in `helm/glyph`; all services are `ClusterIP` by default. Build
 the custom images for your registry and configure their image references in a
