@@ -6,7 +6,9 @@ filtering, threat scanning, DLP, explainable URL and behavior signals, and a
 Kafka-to-ClickHouse event pipeline. The architecture and security boundaries
 are described in [docs/architecture.md](docs/architecture.md) and
 [docs/threat-model.md](docs/threat-model.md).
-![](glyph_01.png)
+<p align="center">
+  <img src="glyph_01.png" width="700">
+</p>
 ## Run locally
 
 Requirements: Docker Desktop with Compose, Node.js 22+ and npm for local
@@ -18,14 +20,18 @@ Generate random development-only credentials once:
 ```powershell
 .\scripts\bootstrap-local.ps1
 ```
-![](glyph_02.png)
+<p align="center">
+  <img src="glyph_02.png" width="700">
+</p>
 
 This creates `.env`; it does not overwrite an existing file. `.env`, TLS
 private keys, and certificates are excluded from source control and container
 build contexts. Do not share `.env` or the generated certificate key.
 
 Build and start the stack:
-![](glyph_03.png)
+<p align="center">
+  <img src="glyph_01.png" width="700">
+</p>
 
 ```powershell
 docker compose up --build
