@@ -1,0 +1,24 @@
+{{- if .Values.storage.enabled }}
+{{- $volumes := list "kafka" "clickhouse" "keycloak" "security" "control-plane" "certs" -}}
+{{- if .Values.observability.enabled -}}
+{{- $volumes = append (append $volumes "prometheus") "grafana" -}}
+{{- end -}}
+{{- range $name := $volumes }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "glyph.fullname" $ }}-{{ $name }}
+  labels:
+    {{- include "glyph.labels" $ | nindent 4 }}
+spec:
+  accessModes:
+    - {{ $.Values.storage.accessMode }}
+  resources:
+    requests:
+      storage: {{ $.Values.storage.size }}
+  {{- with $.Values.storage.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+{{- end }}
+{{- end }}

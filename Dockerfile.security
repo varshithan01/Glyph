@@ -1,0 +1,16 @@
+FROM python:3.12.10-slim-bookworm
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+COPY security/requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+COPY security/server.py ./server.py
+COPY security/threat-hosts.txt ./threat-hosts.txt
+COPY security/rules/ ./rules/
+RUN groupadd --system glyph && useradd --system --gid glyph --home-dir /app glyph \
+    && mkdir -p /data \
+    && chown glyph:glyph /data
+USER glyph
+EXPOSE 8090 5353/udp
+CMD ["python", "server.py"]

@@ -1,0 +1,29 @@
+FROM node:22.19.0-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY control-plane/package.json ./control-plane/package.json
+COPY dashboard/package.json ./dashboard/package.json
+RUN npm ci --no-audit --no-fund
+COPY control-plane/tsconfig.json ./control-plane/tsconfig.json
+COPY control-plane/src/ ./control-plane/src/
+COPY dashboard/index.html dashboard/vite.config.ts ./dashboard/
+COPY dashboard/src/ ./dashboard/src/
+RUN npm run build
+
+FROM node:22.19.0-alpine
+WORKDIR /app
+ENV NODE_ENV=production \
+    CONTROL_PLANE_LISTEN_ADDR=0.0.0.0 \
+    CONTROL_PLANE_PORT=3000 \
+    DASHBOARD_DIR=/app/dashboard/dist
+COPY package.json package-lock.json ./
+COPY control-plane/package.json ./control-plane/package.json
+COPY dashboard/package.json ./dashboard/package.json
+RUN npm ci --omit=dev --no-audit --no-fund \
+    && addgroup -S glyph && adduser -S glyph -G glyph \
+    && mkdir -p /data && chown glyph:glyph /data
+COPY --from=build --chown=glyph:glyph /app/control-plane/dist ./control-plane/dist
+COPY --from=build --chown=glyph:glyph /app/dashboard/dist ./dashboard/dist
+USER glyph
+EXPOSE 3000
+CMD ["node", "control-plane/dist/server.js"]

@@ -1,0 +1,59 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": false,
+  "panels": [
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "color": { "mode": "palette-classic" }, "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "id": 1,
+      "targets": [{ "expr": "glyph_proxy_decisions_total", "legendFormat": "{{decision}}", "refId": "A" }],
+      "title": "Proxy policy decisions",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "color": { "mode": "palette-classic" }, "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "id": 2,
+      "targets": [{ "expr": "glyph_control_plane_requests_total", "legendFormat": "requests", "refId": "A" }],
+      "title": "Control-plane API requests",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "color": { "mode": "palette-classic" }, "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "id": 3,
+      "targets": [
+        { "expr": "glyph_security_scans_total", "legendFormat": "scan {{outcome}}", "refId": "A" },
+        { "expr": "glyph_security_dns_queries_total", "legendFormat": "dns {{outcome}}", "refId": "B" }
+      ],
+      "title": "Security scans & DNS outcomes",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "color": { "mode": "palette-classic" }, "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "id": 4,
+      "targets": [
+        { "expr": "glyph_proxy_events_dropped_total", "legendFormat": "dropped events", "refId": "A" },
+        { "expr": "glyph_proxy_event_sink_errors_total", "legendFormat": "sink errors", "refId": "B" },
+        { "expr": "glyph_control_plane_opa_sync_errors_total", "legendFormat": "OPA sync errors", "refId": "C" },
+        { "expr": "glyph_control_plane_clickhouse_errors_total", "legendFormat": "ClickHouse errors", "refId": "D" }
+      ],
+      "title": "Pipeline health & errors",
+      "type": "timeseries"
+    }
+  ],
+  "schemaVersion": 39,
+  "tags": ["glyph", "security"],
+  "templating": { "list": [] },
+  "time": { "from": "now-1h", "to": "now" },
+  "title": "Glyph Security Overview",
+  "uid": "glyph-security-overview",
+  "version": 2
+}

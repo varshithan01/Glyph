@@ -1,0 +1,98 @@
+nameOverride: ""
+fullnameOverride: ""
+
+imagePullPolicy: IfNotPresent
+images:
+  proxy: glyph-proxy:latest
+  controlPlane: glyph-control-plane:latest
+  security: glyph-security:latest
+  keycloak: glyph-keycloak:latest
+  oauth2Proxy: quay.io/oauth2-proxy/oauth2-proxy:v7.9.0
+  opa: openpolicyagent/opa:1.4.2
+  kafka: apache/kafka:4.1.1
+  clickhouse: clickhouse/clickhouse-server:25.12
+
+replicaCount:
+  proxy: 1
+  controlPlane: 1
+  security: 1
+  keycloak: 1
+
+service:
+  proxy: 8080
+  proxyMetrics: 9091
+  controlPlane: 3000
+  security: 8090
+  dns: 5353
+  keycloak: 8080
+  oauth2Proxy: 4180
+  opa: 8181
+  kafka: 9092
+  clickhouse: 8123
+
+external:
+  dashboardURL: http://localhost:4180
+  keycloakURL: http://localhost:8889
+  tlsInspectionEnabled: false
+
+admin:
+  email: admin@localhost
+
+dns:
+  upstream: 1.1.1.1
+
+threatFeed:
+  url: https://urlhaus.abuse.ch/downloads/hostfile/
+
+secrets:
+  name: glyph-secrets
+  keys:
+    internalToken: internal-token
+    oidcClientSecret: oidc-client-secret
+    oauth2CookieSecret: oauth2-cookie-secret
+    keycloakAdminPassword: keycloak-admin-password
+    glyphAdminPassword: glyph-admin-password
+    clickhousePassword: clickhouse-password
+    grafanaAdminPassword: grafana-admin-password
+
+storage:
+  enabled: true
+  size: 2Gi
+  accessMode: ReadWriteOnce
+  storageClassName: ""
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: glyph.local
+  tls: []
+
+resources:
+  proxy:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: "1", memory: 512Mi }
+  controlPlane:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { cpu: "1", memory: 512Mi }
+  security:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { cpu: "1", memory: 768Mi }
+  keycloak:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: "2", memory: 2Gi }
+  kafka:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: "2", memory: 2Gi }
+  clickhouse:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: "2", memory: 2Gi }
+
+observability:
+  enabled: false
+
+threatScanning:
+  enabled: false
+
+networkPolicies:
+  enabled: true

@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: Glyph
+    orgId: 1
+    folder: Glyph
+    type: file
+    disableDeletion: true
+    editable: false
+    options:
+      path: /etc/grafana/provisioning/dashboards

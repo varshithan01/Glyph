@@ -1,0 +1,31 @@
+groups:
+  - name: glyph
+    rules:
+      - alert: GlyphProxyEventDrops
+        expr: increase(glyph_proxy_events_dropped_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Proxy event queue is dropping telemetry events
+      - alert: GlyphProxyPolicyErrors
+        expr: increase(glyph_proxy_events_by_reason_total{reason="policy_error"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Proxy failed closed due to OPA policy errors
+      - alert: GlyphControlPlaneClickHouseErrors
+        expr: increase(glyph_control_plane_clickhouse_errors_total[5m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Control plane encountered ClickHouse query errors
+      - alert: GlyphOPASyncErrors
+        expr: increase(glyph_control_plane_opa_sync_errors_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Control plane failed to synchronize state to OPA

@@ -1,0 +1,71 @@
+name: Glyph CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: open-policy-agent/setup-opa@v2
+        with:
+          version: 1.4.2
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build --workspaces --if-present
+      - run: npm test --workspaces --if-present
+      - run: python -m pip install -r security/requirements.txt
+      - run: python -m unittest discover -s security -p 'test_*.py' -v
+      - run: test -z "$(gofmt -l cmd internal)"
+      - run: go test -race ./...
+      - run: go vet ./...
+      - run: opa test opa
+      - run: helm lint helm/glyph
+      - run: helm template glyph helm/glyph --set secrets.name=ci-glyph-secrets > /tmp/glyph-rendered.yaml
+      - run: printf '%s\n' 'GLYPH_INTERNAL_TOKEN=ci-token' 'OIDC_CLIENT_SECRET=ci-oidc' 'OAUTH2_PROXY_COOKIE_SECRET=Y2ktY29va2llLXNlY3JldA==' 'KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD=ci-keycloak' 'GLYPH_ADMIN_PASSWORD=ci-admin' 'CLICKHOUSE_PASSWORD=ci-clickhouse' 'GRAFANA_ADMIN_PASSWORD=ci-grafana' 'GLYPH_ADMIN_EMAIL=admin@localhost' 'CLICKHOUSE_USER=glyph' 'GRAFANA_ADMIN_USER=glyphadmin' > .env
+      - run: docker compose config --quiet
+
+  image-scan:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dockerfile:
+          - Dockerfile
+          - Dockerfile.control-plane
+          - Dockerfile.security
+          - Dockerfile.keycloak
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          tags: glyph-ci:${{ matrix.dockerfile }}
+          load: true
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: glyph-ci:${{ matrix.dockerfile }}
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"

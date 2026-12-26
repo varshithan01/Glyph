@@ -1,0 +1,12 @@
+{
+  "name": "glyph-sase",
+  "private": true,
+  "workspaces": [
+    "control-plane",
+    "dashboard"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace dashboard && npm run build --workspace control-plane",
+    "test": "npm test --workspace control-plane && npm test --workspace dashboard"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "glyph": {
+    "allowed_hosts": [
+      "example.com"
+    ],
+    "blocked_hosts": [
+      "phishing.example.test",
+      "malware.example.test"
+    ]
+  }
+}

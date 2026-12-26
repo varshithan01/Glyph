@@ -1,0 +1,13 @@
+FROM quay.io/keycloak/keycloak:26.3.3 AS builder
+ENV KC_HEALTH_ENABLED=true \
+    KC_METRICS_ENABLED=true
+RUN /opt/keycloak/bin/kc.sh build
+
+FROM quay.io/keycloak/keycloak:26.3.3
+COPY --from=builder /opt/keycloak/ /opt/keycloak/
+COPY --chown=keycloak:keycloak keycloak/glyph-realm.template.json /opt/keycloak/conf/glyph-realm.template.json
+COPY --chmod=755 --chown=keycloak:keycloak scripts/keycloak-entrypoint.sh /opt/keycloak/bin/glyph-entrypoint.sh
+USER root
+RUN sed -i 's/\r$//' /opt/keycloak/bin/glyph-entrypoint.sh
+USER keycloak
+ENTRYPOINT ["/opt/keycloak/bin/glyph-entrypoint.sh"]

@@ -1,0 +1,92 @@
+{
+  "realm": "glyph",
+  "enabled": true,
+  "displayName": "Glyph",
+  "loginTheme": "keycloak",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": true,
+  "rememberMe": false,
+  "verifyEmail": false,
+  "sslRequired": "none",
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 28800,
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "otpPolicyLookAheadWindow": 1,
+  "requiredActions": [
+    {
+      "alias": "CONFIGURE_TOTP",
+      "name": "Configure OTP",
+      "providerId": "CONFIGURE_TOTP",
+      "enabled": true,
+      "defaultAction": true,
+      "priority": 10
+    }
+  ],
+  "roles": {
+    "realm": [
+      {
+        "name": "glyph-admin",
+        "description": "Glyph SOC administrator"
+      },
+      {
+        "name": "glyph-analyst",
+        "description": "Glyph SOC analyst"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "glyph-soc",
+      "name": "Glyph SOC",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "__OIDC_CLIENT_SECRET__",
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:4180/oauth2/callback",
+        "http://127.0.0.1:4180/oauth2/callback"
+      ],
+      "webOrigins": [
+        "http://localhost:4180",
+        "http://127.0.0.1:4180"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "defaultClientScopes": [
+        "profile",
+        "email",
+        "roles"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "glyph-operator",
+      "enabled": true,
+      "email": "__GLYPH_ADMIN_EMAIL__",
+      "emailVerified": true,
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "__GLYPH_ADMIN_PASSWORD__",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "glyph-admin"
+      ]
+    }
+  ]
+}

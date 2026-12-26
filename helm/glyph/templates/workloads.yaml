@@ -1,0 +1,800 @@
+{{- $name := include "glyph.fullname" . -}}
+{{- $labels := include "glyph.labels" . -}}
+{{- $selector := include "glyph.selector" . -}}
+{{- $secret := required "secrets.name must reference a Kubernetes Secret populated outside Helm" .Values.secrets.name -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-opa
+  labels:
+    {{- $labels | nindent 4 }}
+    app.kubernetes.io/component: opa
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+      app.kubernetes.io/component: opa
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+        app.kubernetes.io/component: opa
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: opa
+          image: {{ .Values.images.opa | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          args: ["run", "--server", "--addr=0.0.0.0:{{ .Values.service.opa }}", "/policy"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.opa }}
+          volumeMounts:
+            - name: policy
+              mountPath: /policy
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: policy
+          configMap:
+            name: {{ $name }}-opa
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-kafka
+  labels:
+    {{- $labels | nindent 4 }}
+    app.kubernetes.io/component: kafka
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+      app.kubernetes.io/component: kafka
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+        app.kubernetes.io/component: kafka
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: kafka
+          image: {{ .Values.images.kafka | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: broker
+              containerPort: {{ .Values.service.kafka }}
+            - name: controller
+              containerPort: 9093
+          env:
+            - { name: KAFKA_NODE_ID, value: "1" }
+            - { name: KAFKA_PROCESS_ROLES, value: "broker,controller" }
+            - { name: KAFKA_LISTENERS, value: "PLAINTEXT://:9092,CONTROLLER://:9093" }
+            - { name: KAFKA_ADVERTISED_LISTENERS, value: {{ printf "PLAINTEXT://%s-kafka:9092" $name | quote }} }
+            - { name: KAFKA_CONTROLLER_LISTENER_NAMES, value: "CONTROLLER" }
+            - { name: KAFKA_CONTROLLER_QUORUM_VOTERS, value: {{ printf "1@%s-kafka:9093" $name | quote }} }
+            - { name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP, value: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT" }
+            - { name: KAFKA_INTER_BROKER_LISTENER_NAME, value: "PLAINTEXT" }
+            - { name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "1" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR, value: "1" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR, value: "1" }
+            - { name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS, value: "0" }
+            - { name: KAFKA_NUM_PARTITIONS, value: "1" }
+            - { name: KAFKA_AUTO_CREATE_TOPICS_ENABLE, value: "true" }
+            - { name: CLUSTER_ID, value: "MkU3OEVBNTcwNTJENDM2Qk" }
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/kafka/data
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: broker
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources.kafka | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: data
+          {{- if .Values.storage.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $name }}-kafka
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-clickhouse
+  labels:
+    {{- $labels | nindent 4 }}
+    app.kubernetes.io/component: clickhouse
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+      app.kubernetes.io/component: clickhouse
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+        app.kubernetes.io/component: clickhouse
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 101
+      containers:
+        - name: clickhouse
+          image: {{ .Values.images.clickhouse | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.clickhouse }}
+          env:
+            - { name: CLICKHOUSE_DB, value: glyph }
+            - { name: CLICKHOUSE_USER, value: glyph }
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ .Values.secrets.keys.clickhousePassword }}
+            - { name: CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT, value: "1" }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/clickhouse }
+            - { name: events-schema, mountPath: /docker-entrypoint-initdb.d/001_events.sql, subPath: 001_events.sql, readOnly: true }
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources.clickhouse | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: data
+          {{- if .Values.storage.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $name }}-clickhouse
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: events-schema
+          configMap:
+            name: {{ $name }}-clickhouse
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-keycloak
+  labels:
+    {{- $labels | nindent 4 }}
+    app.kubernetes.io/component: keycloak
+spec:
+  replicas: {{ .Values.replicaCount.keycloak }}
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+      app.kubernetes.io/component: keycloak
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+        app.kubernetes.io/component: keycloak
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: keycloak
+          image: {{ .Values.images.keycloak | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.keycloak }}
+            - name: management
+              containerPort: 9000
+          env:
+            - { name: KC_BOOTSTRAP_ADMIN_USERNAME, value: glyph-admin }
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ .Values.secrets.keys.keycloakAdminPassword }}
+            - { name: KC_HEALTH_ENABLED, value: "true" }
+            - { name: KC_HTTP_ENABLED, value: "true" }
+            - { name: KC_HOSTNAME, value: {{ .Values.external.keycloakURL | quote }} }
+            - { name: KC_PROXY_HEADERS, value: xforwarded }
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ .Values.secrets.keys.oidcClientSecret }}
+            - { name: GLYPH_ADMIN_EMAIL, value: {{ .Values.admin.email | quote }} }
+            - name: GLYPH_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ .Values.secrets.keys.glyphAdminPassword }}
+          volumeMounts:
+            - name: data
+              mountPath: /opt/keycloak/data
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: management
+            initialDelaySeconds: 45
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: management
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources.keycloak | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: data
+          {{- if .Values.storage.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $name }}-keycloak
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-security
+  labels:
+    {{- $labels | nindent 4 }}
+    app.kubernetes.io/component: security
+spec:
+  replicas: {{ .Values.replicaCount.security }}
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+      app.kubernetes.io/component: security
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+        app.kubernetes.io/component: security
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 999
+      containers:
+        - name: security
+          image: {{ .Values.images.security | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.security }}
+            - name: dns
+              containerPort: {{ .Values.service.dns }}
+              protocol: UDP
+          env:
+            - { name: SECURITY_LISTEN_ADDR, value: "0.0.0.0" }
+            - { name: SECURITY_PORT, value: {{ .Values.service.security | quote }} }
+            - { name: DNS_ENABLED, value: "true" }
+            - { name: DNS_PORT, value: {{ .Values.service.dns | quote }} }
+            - { name: DNS_UPSTREAM, value: {{ .Values.dns.upstream | quote }} }
+            {{- if .Values.threatScanning.enabled }}
+            - { name: CLAMAV_ENABLED, value: "true" }
+            - { name: CLAMD_HOST, value: {{ printf "%s-clamav" $name | quote }} }
+            {{- else }}
+            - { name: CLAMAV_ENABLED, value: "false" }
+            {{- end }}
+            - { name: EVENTS_URL, value: {{ printf "http://%s-control-plane:%v/internal/events" $name .Values.service.controlPlane | quote }} }
+            - name: GLYPH_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ .Values.secrets.keys.internalToken }}
+            - { name: THREAT_FEED_URL, value: {{ .Values.threatFeed.url | quote }} }
+            - { name: THREAT_FEED_FILE, value: /data/threat-hosts.txt }
+            - { name: THREAT_FEED_SEED, value: /etc/glyph/threat-hosts.txt }
+            - { name: YARA_RULES_DIR, value: /etc/glyph/rules }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: security-config, mountPath: /etc/glyph/threat-hosts.txt, subPath: threat-hosts.txt, readOnly: true }
+            - { name: security-config, mountPath: /etc/glyph/rules/threats.yar, subPath: threats.yar, readOnly: true }
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources.security | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: data
+          {{- if .Values.storage.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $name }}-security
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: security-config
+          configMap:
+            name: {{ $name }}-security
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-control-plane
+  labels:
+    {{- $labels | nindent 4 }}
+    app.kubernetes.io/component: control-plane
+spec:
+  replicas: {{ .Values.replicaCount.controlPlane }}
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+      app.kubernetes.io/component: control-plane
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+        app.kubernetes.io/component: control-plane
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: control-plane
+          image: {{ .Values.images.controlPlane | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.controlPlane }}
+          env:
+            - { name: CONTROL_PLANE_LISTEN_ADDR, value: "0.0.0.0" }
+            - { name: CONTROL_PLANE_PORT, value: {{ .Values.service.controlPlane | quote }} }
+            - { name: STATE_FILE, value: /data/state.json }
+            - { name: KAFKA_BROKERS, value: {{ printf "%s-kafka:%v" $name .Values.service.kafka | quote }} }
+            - { name: OPA_URL, value: {{ printf "http://%s-opa:%v" $name .Values.service.opa | quote }} }
+            - { name: KEYCLOAK_USERINFO_URL, value: {{ printf "http://%s-keycloak:8080/realms/glyph/protocol/openid-connect/userinfo" $name | quote }} }
+            - { name: CLICKHOUSE_URL, value: {{ printf "http://%s-clickhouse:%v" $name .Values.service.clickhouse | quote }} }
+            - { name: CLICKHOUSE_USER, value: glyph }
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ .Values.secrets.keys.clickhousePassword }}
+            - { name: SECURITY_SERVICE_URL, value: {{ printf "http://%s-security:%v" $name .Values.service.security | quote }} }
+            - { name: ADMIN_EMAILS, value: {{ .Values.admin.email | quote }} }
+            - { name: DASHBOARD_DIR, value: /app/dashboard/dist }
+            - name: GLYPH_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ .Values.secrets.keys.internalToken }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources.controlPlane | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: data
+          {{- if .Values.storage.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $name }}-control-plane
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-proxy
+  labels:
+    {{- $labels | nindent 4 }}
+    app.kubernetes.io/component: proxy
+spec:
+  replicas: {{ .Values.replicaCount.proxy }}
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+      app.kubernetes.io/component: proxy
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+        app.kubernetes.io/component: proxy
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 65532
+      containers:
+        - name: proxy
+          image: {{ .Values.images.proxy | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: proxy
+              containerPort: {{ .Values.service.proxy }}
+            - name: metrics
+              containerPort: {{ .Values.service.proxyMetrics }}
+          env:
+            - { name: GLYPH_LISTEN_ADDR, value: "0.0.0.0:8080" }
+            - { name: GLYPH_METRICS_ADDR, value: "0.0.0.0:9091" }
+            - { name: GLYPH_OPA_URL, value: {{ printf "http://%s-opa:%v" $name .Values.service.opa | quote }} }
+            - { name: GLYPH_SECURITY_URL, value: {{ printf "http://%s-security:%v" $name .Values.service.security | quote }} }
+            - { name: GLYPH_CONTROL_PLANE_URL, value: {{ printf "http://%s-control-plane:%v" $name .Values.service.controlPlane | quote }} }
+            - { name: GLYPH_TLS_INSPECTION_ENABLED, value: {{ .Values.external.tlsInspectionEnabled | quote }} }
+            - { name: GLYPH_TLS_CA_CERT, value: /certs/ca.crt }
+            - { name: GLYPH_TLS_CA_KEY, value: /certs/ca.key }
+            - name: GLYPH_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ .Values.secrets.keys.internalToken }}
+          volumeMounts:
+            - name: certs
+              mountPath: /certs
+          readinessProbe:
+            tcpSocket:
+              port: proxy
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: proxy
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources.proxy | nindent 12 }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: certs
+          {{- if .Values.storage.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $name }}-certs
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+{{- if .Values.threatScanning.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-clamav
+  labels:
+    {{- $labels | nindent 4 }}
+    app.kubernetes.io/component: clamav
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+      app.kubernetes.io/component: clamav
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+        app.kubernetes.io/component: clamav
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: clamav
+          image: clamav/clamav:1.4.3
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: clamd
+              containerPort: 3310
+          readinessProbe:
+            exec:
+              command: ["clamdscan", "--ping", "1"]
+            initialDelaySeconds: 120
+            periodSeconds: 30
+          livenessProbe:
+            tcpSocket:
+              port: clamd
+            initialDelaySeconds: 180
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 3Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+{{- end }}
+{{- if .Values.observability.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-prometheus
+  labels:
+    {{- $labels | nindent 4 }}
+    app.kubernetes.io/component: prometheus
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+      app.kubernetes.io/component: prometheus
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+        app.kubernetes.io/component: prometheus
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.8.1
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+          ports:
+            - name: http
+              containerPort: 9090
+          volumeMounts:
+            - { name: config, mountPath: /etc/prometheus/prometheus.yml, subPath: prometheus.yml, readOnly: true }
+            - { name: config, mountPath: /etc/prometheus/alerts.yml, subPath: alerts.yml, readOnly: true }
+            - { name: data, mountPath: /prometheus }
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}-observability
+        - name: data
+          {{- if .Values.storage.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $name }}-prometheus
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-grafana
+  labels:
+    {{- $labels | nindent 4 }}
+    app.kubernetes.io/component: grafana
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+      app.kubernetes.io/component: grafana
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+        app.kubernetes.io/component: grafana
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: grafana
+          image: grafana/grafana:12.3.1
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - { name: GF_SECURITY_ADMIN_USER, value: glyphadmin }
+            - { name: GF_SECURITY_ADMIN_PASSWORD, valueFrom: { secretKeyRef: { name: {{ $secret }}, key: {{ .Values.secrets.keys.grafanaAdminPassword }} } } }
+            - { name: GF_USERS_ALLOW_SIGN_UP, value: "false" }
+          volumeMounts:
+            - { name: provisioning, mountPath: /etc/grafana/provisioning/datasources/prometheus.yml, subPath: prometheus-datasource.yml, readOnly: true }
+            - { name: provisioning, mountPath: /etc/grafana/provisioning/dashboards/glyph.yml, subPath: grafana-dashboards.yml, readOnly: true }
+            - { name: provisioning, mountPath: /etc/grafana/provisioning/dashboards/glyph-overview.json, subPath: glyph-overview.json, readOnly: true }
+            - { name: data, mountPath: /var/lib/grafana }
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: provisioning
+          configMap:
+            name: {{ $name }}-observability
+        - name: data
+          {{- if .Values.storage.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $name }}-grafana
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-oauth2-proxy
+  labels:
+    {{- $labels | nindent 4 }}
+    app.kubernetes.io/component: oauth2-proxy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+      app.kubernetes.io/component: oauth2-proxy
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+        app.kubernetes.io/component: oauth2-proxy
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: oauth2-proxy
+          image: {{ .Values.images.oauth2Proxy | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          args:
+            - --provider=keycloak-oidc
+            - --provider-display-name=Glyph Identity
+            - --oidc-issuer-url={{ .Values.external.keycloakURL }}/realms/glyph
+            - --skip-oidc-discovery=true
+            - --login-url={{ .Values.external.keycloakURL }}/realms/glyph/protocol/openid-connect/auth
+            - --redeem-url=http://{{ $name }}-keycloak:8080/realms/glyph/protocol/openid-connect/token
+            - --validate-url=http://{{ $name }}-keycloak:8080/realms/glyph/protocol/openid-connect/userinfo
+            - --profile-url=http://{{ $name }}-keycloak:8080/realms/glyph/protocol/openid-connect/userinfo
+            - --oidc-jwks-url=http://{{ $name }}-keycloak:8080/realms/glyph/protocol/openid-connect/certs
+            - --client-id=glyph-soc
+            - --client-secret=$(OIDC_CLIENT_SECRET)
+            - --cookie-secret=$(OAUTH2_PROXY_COOKIE_SECRET)
+            - --http-address=0.0.0.0:4180
+            - --upstream=http://{{ $name }}-control-plane:{{ .Values.service.controlPlane }}/
+            - --redirect-url={{ .Values.external.dashboardURL }}/oauth2/callback
+            - --scope=openid email profile
+            - --email-domain=*
+            - --reverse-proxy=true
+            - --set-xauthrequest=true
+            - --pass-user-headers=true
+            - --pass-access-token=true
+            - --code-challenge-method=S256
+            - --cookie-secure=false
+            - --cookie-samesite=lax
+            - --skip-auth-regex=^/health$
+            - --skip-provider-button=true
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.oauth2Proxy }}
+          env:
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ .Values.secrets.keys.oidcClientSecret }}
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ .Values.secrets.keys.oauth2CookieSecret }}
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

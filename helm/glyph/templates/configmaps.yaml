@@ -1,0 +1,114 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "glyph.fullname" . }}-opa
+  labels:
+    {{- include "glyph.labels" . | nindent 4 }}
+data:
+  policy.rego: |
+{{ .Files.Get "files/opa/policy.rego" | indent 4 }}
+  data.json: |
+{{ .Files.Get "files/opa/data.json" | indent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "glyph.fullname" . }}-security
+  labels:
+    {{- include "glyph.labels" . | nindent 4 }}
+data:
+  threats.yar: |
+{{ .Files.Get "files/security/threats.yar" | indent 4 }}
+  threat-hosts.txt: |
+{{ .Files.Get "files/security/threat-hosts.txt" | indent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "glyph.fullname" . }}-clickhouse
+  labels:
+    {{- include "glyph.labels" . | nindent 4 }}
+data:
+  001_events.sql: |
+{{ replace "glyph-glyph-kafka:9092" (printf "%s-kafka:9092" (include "glyph.fullname" .)) (.Files.Get "files/clickhouse/001_events.sql") | indent 4 }}
+{{- if .Values.observability.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "glyph.fullname" . }}-observability
+  labels:
+    {{- include "glyph.labels" . | nindent 4 }}
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+    rule_files:
+      - /etc/prometheus/alerts.yml
+    scrape_configs:
+      - job_name: glyph-proxy
+        static_configs:
+          - targets: ["{{ include "glyph.fullname" . }}-proxy:{{ .Values.service.proxyMetrics }}"]
+      - job_name: glyph-control-plane
+        metrics_path: /metrics
+        static_configs:
+          - targets: ["{{ include "glyph.fullname" . }}-control-plane:{{ .Values.service.controlPlane }}"]
+      - job_name: glyph-security
+        metrics_path: /metrics
+        static_configs:
+          - targets: ["{{ include "glyph.fullname" . }}-security:{{ .Values.service.security }}"]
+  alerts.yml: |
+    groups:
+      - name: glyph
+        rules:
+          - alert: GlyphProxyEventDrops
+            expr: increase(glyph_proxy_events_dropped_total[5m]) > 0
+            for: 1m
+            labels:
+              severity: warning
+            annotations:
+              summary: Proxy event queue is dropping telemetry events
+          - alert: GlyphProxyPolicyErrors
+            expr: increase(glyph_proxy_events_by_reason_total{reason="policy_error"}[5m]) > 0
+            for: 1m
+            labels:
+              severity: critical
+            annotations:
+              summary: Proxy failed closed due to OPA policy errors
+          - alert: GlyphControlPlaneClickHouseErrors
+            expr: increase(glyph_control_plane_clickhouse_errors_total[5m]) > 0
+            for: 2m
+            labels:
+              severity: warning
+            annotations:
+              summary: Control plane encountered ClickHouse query errors
+          - alert: GlyphOPASyncErrors
+            expr: increase(glyph_control_plane_opa_sync_errors_total[5m]) > 0
+            for: 1m
+            labels:
+              severity: critical
+            annotations:
+              summary: Control plane failed to synchronize state to OPA
+  prometheus-datasource.yml: |
+    apiVersion: 1
+    datasources:
+      - name: Glyph Prometheus
+        uid: prometheus
+        type: prometheus
+        access: proxy
+        url: http://{{ include "glyph.fullname" . }}-prometheus:9090
+        isDefault: true
+  grafana-dashboards.yml: |
+    apiVersion: 1
+    providers:
+      - name: Glyph
+        orgId: 1
+        folder: Glyph
+        type: file
+        disableDeletion: true
+        editable: false
+        options:
+          path: /etc/grafana/provisioning/dashboards
+  glyph-overview.json: |
+{{ .Files.Get "files/grafana/glyph-overview.json" | indent 4 }}
+{{- end }}

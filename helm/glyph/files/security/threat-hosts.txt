@@ -1,0 +1,3 @@
+# Local test fixture; refresh with the free URLhaus hostfile for deployment.
+phishing.example.test
+malware.example.test
