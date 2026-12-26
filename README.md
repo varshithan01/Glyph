@@ -7,7 +7,7 @@ Kafka-to-ClickHouse event pipeline. The architecture and security boundaries
 are described in [docs/architecture.md](docs/architecture.md) and
 [docs/threat-model.md](docs/threat-model.md).
 <p align="center">
-  <img src="glyph_01.png" width="700">
+  <img src="glyph_01.png" width="300">
 </p>
 ## Run locally
 
@@ -21,7 +21,7 @@ Generate random development-only credentials once:
 .\scripts\bootstrap-local.ps1
 ```
 <p align="center">
-  <img src="glyph_02.png" width="700">
+  <img src="glyph_02.png" width="100">
 </p>
 
 This creates `.env`; it does not overwrite an existing file. `.env`, TLS
@@ -30,7 +30,7 @@ build contexts. Do not share `.env` or the generated certificate key.
 
 Build and start the stack:
 <p align="center">
-  <img src="glyph_01.png" width="700">
+  <img src="glyph_03.png" width="700">
 </p>
 
 ```powershell
