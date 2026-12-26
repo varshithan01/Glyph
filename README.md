@@ -21,7 +21,7 @@ Generate random development-only credentials once:
 .\scripts\bootstrap-local.ps1
 ```
 <p align="center">
-  <img src="glyph_02.png" width="400">
+  <img src="glyph_05.png" width="500">
 </p>
 
 This creates `.env`; it does not overwrite an existing file. `.env`, TLS
@@ -47,7 +47,9 @@ curl.exe --proxy http://127.0.0.1:8888 http://example.com/
 curl.exe --proxy http://127.0.0.1:8888 http://example.org/
 curl.exe --proxy http://127.0.0.1:8888 https://example.com/
 ```
-
+<p align="center">
+  <img src="glyph_04.png" width="400">
+</p>
 The initial OPA policy allows only its configured sample destination; the
 other requests are denied. HTTPS CONNECT is an opaque tunnel unless TLS
 inspection is explicitly enabled. Proxy events are JSON Lines on stdout.
@@ -59,7 +61,9 @@ Grafana `3001` are available with the `observability` profile. OPA, Kafka, the
 security API, and control plane are internal to the Compose network.
 
 ## Kubernetes (Helm)
-
+<p align="center">
+  <img src="glyph_06.png" width="500">
+</p>
 The chart is in `helm/glyph`; all services are `ClusterIP` by default. Build
 the custom images for your registry and configure their image references in a
 values file. Create the Kubernetes Secret `glyph-secrets` out of band with
