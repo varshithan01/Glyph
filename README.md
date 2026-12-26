@@ -48,8 +48,9 @@ curl.exe --proxy http://127.0.0.1:8888 http://example.org/
 curl.exe --proxy http://127.0.0.1:8888 https://example.com/
 ```
 <p align="center">
-  <img src="glyph_04.png" width="400">
+  <img src="glyp_04.png" width="400">
 </p>
+
 The initial OPA policy allows only its configured sample destination; the
 other requests are denied. HTTPS CONNECT is an opaque tunnel unless TLS
 inspection is explicitly enabled. Proxy events are JSON Lines on stdout.
